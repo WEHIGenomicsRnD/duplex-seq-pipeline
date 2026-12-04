@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-04
+
 ### Added
 
 - A pileup variant caller, now the default (`--variant_caller pileup`): bcftools mpileup (local module `BCFTOOLS_PILEUP`)
