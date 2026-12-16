@@ -1,0 +1,212 @@
+name: duplexerrors
+description: |
+  Per-base duplex error rate over a negative-space BED: the duplex-errors scanner counts the
+  duplex consensus bases and mismatches in the negative space by read cycle, fragment-end distance, family size,
+  per-base strand depth, strand agreement and repeat class, and bin/duplex_errors_summary.py turns the counts into
+  rates with intervals (all events, one per site-allele, block bootstrap) and the MultiQC data.
+keywords:
+  - duplex
+  - error rate
+  - consensus
+  - bam
+tools:
+  - duplex-errors:
+      description: Scanner that counts duplex bases and mismatches in the negative space
+      tool_dev_url: https://github.com/WEHIGenomicsRnD/duplex-errors
+      identifier: ""
+  - duplex_errors_summary.py:
+      description: Script of this pipeline (bin/duplex_errors_summary.py) that computes the rates and intervals
+      tool_dev_url: https://github.com/WEHIGenomicsRnD/duplex-seq-pipeline/blob/main/bin/duplex_errors_summary.py
+      identifier: ""
+  - scipy:
+      description: Scientific computing in Python (the exact Poisson intervals)
+      homepage: https://scipy.org
+      licence: ["BSD-3-Clause"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: |
+          Groovy Map containing sample information
+          e.g. [ id:'test', single_end:false ]
+    - bam:
+        type: file
+        description: Coordinate sorted fgbio duplex consensus BAM with overlapping mates clipped (fgbio ClipBam --auto-clip-attributes)
+        pattern: "*.bam"
+        ontologies:
+          - edam: "http://edamontology.org/format_2572"
+    - bai:
+        type: file
+        description: BAM index
+        pattern: "*.bai"
+        ontologies: []
+  - - meta2:
+        type: map
+        description: Groovy Map containing reference information
+    - fasta:
+        type: file
+        description: Reference FASTA
+        pattern: "*.{fa,fasta,fna}"
+        ontologies: []
+    - fai:
+        type: file
+        description: FASTA index
+        pattern: "*.fai"
+        ontologies: []
+  - negative_bed:
+      type: file
+      description: Negative space, positions asserted to be reference in the sample (sorted, non-overlapping BED)
+      pattern: "*.bed"
+      ontologies: []
+  - strata_bed:
+      type: file
+      description: Optional BED whose 4th column names a repeat class; overlaps resolved by the first interval
+      pattern: "*.bed"
+      ontologies: []
+  - excludelist_bed:
+      type: file
+      description: Optional BED of positions to leave out
+      pattern: "*.bed"
+      ontologies: []
+  - target_bed:
+      type: file
+      description: Optional target BED; the negative space outside it is reported
+      pattern: "*.bed"
+      ontologies: []
+output:
+  counts:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.counts.tsv.gz":
+          type: file
+          description: One row per non-empty count-table cell (breakdown bins, bases, mismatches by alt base)
+          pattern: "*.counts.tsv.gz"
+          ontologies: []
+  events:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.events.tsv.gz":
+          type: file
+          description: One row per mismatching base, with its unbinned features and a hash of the read name
+          pattern: "*.events.tsv.gz"
+          ontologies: []
+  sites:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.sites.tsv.gz":
+          type: file
+          description: One row per negative-space position with any alt base, with the germline flag
+          pattern: "*.sites.tsv.gz"
+          ontologies: []
+  blocks:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.blocks.tsv.gz":
+          type: file
+          description: Bases and mismatches per 1 kb block of negative space (for the block bootstrap)
+          pattern: "*.blocks.tsv.gz"
+          ontologies: []
+  qc:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.qc.tsv":
+          type: file
+          description: The scanner's QC counts (key, value)
+          pattern: "*.qc.tsv"
+          ontologies: []
+  summary:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.summary.tsv":
+          type: file
+          description: One row of summary fields, with the three error rates and their intervals
+          pattern: "*.summary.tsv"
+          ontologies: []
+  breakdowns:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.breakdowns.tsv":
+          type: file
+          description: Rate and interval per bin of each breakdown, two-way table and substitution class
+          pattern: "*.breakdowns.tsv"
+          ontologies: []
+  json:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.duplex_errors.json":
+          type: file
+          description: Summary, breakdowns and spectrum for the duplex-multiqc plugin
+          pattern: "*.duplex_errors.json"
+          ontologies: []
+  versions_duplex_errors:
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - duplex-errors:
+          type: string
+          description: The tool name
+      - 'duplex-errors --version | sed "s/^duplex-errors //"':
+          type: eval
+          description: The expression to obtain the version of the tool
+  versions_python:
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - python:
+          type: string
+          description: The tool name
+      - 'python3 --version | sed "s/Python //"':
+          type: eval
+          description: The expression to obtain the version of the tool
+  versions_scipy:
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - scipy:
+          type: string
+          description: The tool name
+      - 'python3 -c "import scipy; print(scipy.__version__)" 2>&1 | tail -1':
+          type: eval
+          description: The expression to obtain the version of the tool
+
+topics:
+  versions:
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - duplex-errors:
+          type: string
+          description: The tool name
+      - 'duplex-errors --version | sed "s/^duplex-errors //"':
+          type: eval
+          description: The expression to obtain the version of the tool
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - python:
+          type: string
+          description: The tool name
+      - 'python3 --version | sed "s/Python //"':
+          type: eval
+          description: The expression to obtain the version of the tool
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - scipy:
+          type: string
+          description: The tool name
+      - 'python3 -c "import scipy; print(scipy.__version__)" 2>&1 | tail -1':
+          type: eval
+          description: The expression to obtain the version of the tool
+authors:
+  - "@mcmero"
+maintainers:
+  - "@mcmero"

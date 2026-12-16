@@ -248,6 +248,32 @@
                     "type": "string",
                     "default": "110G",
                     "description": "Buffer size for sorting read_info (sort -S)."
+                },
+                "negative_space_bed": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "BED file of the negative space: positions asserted to be reference in every sample. Turns on the per-base duplex error rate (QC/duplex_errors and a MultiQC section).",
+                    "help_text": "The error rate is the fraction of mismatching duplex consensus bases in the negative space of the clipped consensus BAM, broken down by read cycle, distance from the fragment end, family size, per-base strand depth, strand agreement and repeat class. The BED must be sorted and its intervals must not overlap. Build it from the high-confidence regions of the sample with its known variants removed (SNVs at their position, indels padded). Positions where a sample has an alt base above --error_germline_vaf are left out as missed germline variants."
+                },
+                "error_strata_bed": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "BED file whose 4th column names a repeat class (homopolymer, tandem repeat, ...) for the error rate breakdown; overlapping intervals are resolved by the first one in the file."
+                },
+                "error_excludelist_bed": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "BED file of positions to leave out of the error rate, such as known recurrent error sites or a panel of normals."
+                },
+                "error_germline_vaf": {
+                    "type": "number",
+                    "default": 0.2,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Leave a position out of the error rate as a missed germline variant when its most frequent alt base has at least 2 duplex bases and more than this fraction of them."
                 }
             }
         },

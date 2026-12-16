@@ -101,6 +101,10 @@ workflow DUPLEXSEQ {
         error("--fastq_screen_db must be a folder containing 'fastq_screen.conf': ${params.fastq_screen_db}")
     }
     ch_fastq_screen_db = params.fastq_screen_db ? channel.value(file(params.fastq_screen_db, checkIfExists: true, type: 'dir')) : channel.empty()
+    // the per-base duplex error rate runs only with a negative-space BED file
+    ch_negative_space_bed = params.negative_space_bed ? file(params.negative_space_bed, checkIfExists: true) : []
+    ch_error_strata_bed = params.error_strata_bed ? file(params.error_strata_bed, checkIfExists: true) : []
+    ch_error_excludelist_bed = params.error_excludelist_bed ? file(params.error_excludelist_bed, checkIfExists: true) : []
     // the packaged MultiQC config is always used; --multiqc_config is added on top of it
     ch_multiqc_config = params.multiqc_config
         ? [file("${projectDir}/assets/multiqc_config.yml", checkIfExists: true), file(params.multiqc_config, checkIfExists: true)]
@@ -116,6 +120,9 @@ workflow DUPLEXSEQ {
         ch_fastq_screen_db,
         params.run_qualimap,
         params.output_read_info,
+        ch_negative_space_bed,
+        ch_error_strata_bed,
+        ch_error_excludelist_bed,
         ch_multiqc_config,
     )
 

@@ -1,0 +1,8 @@
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # the duplex-errors scanner is not packaged: install it with cargo install --git https://github.com/WEHIGenomicsRnD/duplex-errors
+  - python=3.12
+  - numpy
+  - scipy

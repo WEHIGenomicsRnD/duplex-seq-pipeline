@@ -1,7 +1,7 @@
 //
 // QC: FastQC, FastQ Screen, MarkDuplicates metrics, samtools stats/flagstat, Qualimap, the optional
-// read info table and the duplex metrics on the mapped and consensus BAMs, and mosdepth coverage of the clipped
-// duplex BAM, summarised in a single MultiQC report.
+// read info table and the duplex metrics on the mapped and consensus BAMs, mosdepth coverage of the clipped
+// duplex BAM and, with a negative-space BED file, the per-base duplex error rate, summarised in a single MultiQC report.
 // Consensus outputs get a `_consensus` prefix so they are separate samples in MultiQC.
 //
 
@@ -17,6 +17,7 @@ include { QUALIMAP_BAMQC as QUALIMAP_BAMQC_CONSENSUS } from '../../../modules/nf
 include { MOSDEPTH } from '../../../modules/nf-core/mosdepth/main'
 include { GET_READ_INFO } from '../../../modules/local/getreadinfo/main'
 include { CALC_DUPLEX_METRICS } from '../../../modules/local/calcduplexmetrics/main'
+include { DUPLEX_ERRORS } from '../../../modules/local/duplexerrors/main'
 include { MULTIQC } from '../../../modules/nf-core/multiqc/main'
 include { readStructureLengths } from '../utils_pipeline/main'
 
@@ -31,6 +32,9 @@ workflow QC {
     fastq_screen_db // channel: path(dir with fastq_screen.conf), or empty to skip FastQ Screen
     run_qualimap // value: boolean
     output_read_info // value: boolean, write the read info table and compute the duplex metrics from it
+    negative_space_bed // value: path(bed) or [] (enables the duplex error rate)
+    error_strata_bed // value: path(bed) or [] (repeat classes of the error rate breakdown)
+    error_excludelist_bed // value: path(bed) or [] (positions left out of the error rate)
     multiqc_config // value: path(config) or [path(config), path(config)...]
 
     main:
@@ -78,6 +82,12 @@ workflow QC {
     // (with a target BED file the coverage is also summarised per region; a BAM needs no reference FASTA)
     MOSDEPTH(duplex_bam_bai.map { meta, bam, bai -> [meta, bam, bai, target_bed] }, [[:], []], [])
 
+    // per-base duplex error rate over the negative space, on the clipped BAM so no base is counted twice
+    if (negative_space_bed) {
+        DUPLEX_ERRORS(duplex_bam_bai, fasta_fai, negative_space_bed, error_strata_bed, error_excludelist_bed, target_bed)
+        ch_multiqc_files = ch_multiqc_files.mix(DUPLEX_ERRORS.out.json.map { _meta, f -> f })
+    }
+
     ch_multiqc_files = ch_multiqc_files
         .mix(FASTQC.out.zip.map { _meta, f -> f })
         .mix(FASTQSCREEN.out.txt.map { _meta, f -> f })
@@ -108,10 +118,16 @@ workflow QC {
 
     // MultiQC exits 0 when it does not know about the duplex plugin (for example a container without
     // duplex-multiqc), and --strict only catches a plugin that crashes. Either way the duplex section
-    // would silently be missing, so fail when the plugin wrote none of its files.
+    // would silently be missing, so fail when the plugin wrote none of its files (and, with a
+    // negative-space BED file, none of the error-rate files).
+    def check_error_section = negative_space_bed as boolean
     MULTIQC.out.data.subscribe { _meta, data_dir ->
-        if (!workflow.stubRun && !data_dir.listFiles().any { f -> f.name.startsWith('duplex_seq') }) {
+        def names = workflow.stubRun ? [] : data_dir.listFiles()*.name
+        if (!workflow.stubRun && !names.any { n -> n.startsWith('duplex_seq') }) {
             error("The MultiQC report has no duplex section: the MULTIQC container must include the duplex-multiqc plugin (see conf/modules.config)")
+        }
+        if (!workflow.stubRun && check_error_section && !names.any { n -> n.startsWith('duplex_errors') }) {
+            error("The MultiQC report has no duplex error rate section: the MULTIQC container needs a duplex-multiqc plugin with the duplex_errors module (see conf/modules.config)")
         }
     }
 

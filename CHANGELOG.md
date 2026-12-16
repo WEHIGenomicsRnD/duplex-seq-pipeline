@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The per-base duplex error rate over a negative-space BED file (`--negative_space_bed`, with `--error_strata_bed`,
+  `--error_excludelist_bed` and `--error_germline_vaf`): local module `DUPLEX_ERRORS` in the QC subworkflow, on the clipped
+  consensus BAM. The counting is done by [duplex-errors](https://github.com/WEHIGenomicsRnD/duplex-errors), a new Rust tool with its own
+  repository and container image, and `bin/duplex_errors_summary.py` computes the rates (all events, one per site-allele, block
+  bootstrap) and breakdowns. The outputs are in `QC/duplex_errors/`, and the duplex-multiqc plugin adds a MultiQC section.
+  Off unless the BED file is given.
+
 ### Changed
 
 - The test profile uses a copy of the test reference with planted variants (four SNVs, a 2 bp deletion and a 1 bp

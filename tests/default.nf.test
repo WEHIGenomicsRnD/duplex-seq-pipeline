@@ -62,6 +62,9 @@ nextflow_pipeline {
             assert filtered_header.find { it.startsWith("#CHROM") }.endsWith("\tNanoMB1Rep1")
             checkPlantedVariants(filtered_vcf, ["110605": "1/0"])
 
+            // the error rate is only computed with a negative-space BED file
+            assert !new File("$outputDir/QC/duplex_errors").exists()
+
             // samtools flagstat reads the duplicate-marked BAM, so its duplicate count is Picard's
             def flagstat = new File("$outputDir/QC/samtools/flagstat/NanoMB1Rep1_mapped.flagstat").readLines()
             def flagstat_duplicates = flagstat.find { it.endsWith("primary duplicates") }.split(" ")[0] as int
@@ -160,6 +163,44 @@ nextflow_pipeline {
             // nvc (not the default caller) finds the same variants; the genotypes and counts are checked on
             // the pileup caller only
             checkPlantedVariants(filtered_vcf, [:], false)
+        }
+    }
+
+    test("Test profile with the duplex error rate") {
+
+        tag "duplex_errors"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                // the target window without the planted variants (SNVs at their position, indels padded)
+                negative_space_bed = "${baseDir}/tests/data/negative_space.bed"
+            }
+        }
+
+        then {
+            assert workflow.success
+
+            def prefix = "$outputDir/QC/duplex_errors/NanoMB1Rep1.duplex_errors"
+            ["counts.tsv.gz", "events.tsv.gz", "sites.tsv.gz", "blocks.tsv.gz", "qc.tsv", "summary.tsv", "breakdowns.tsv", "json"].each { suffix ->
+                assert new File("${prefix}.${suffix}").exists()
+            }
+            def lines = new File("${prefix}.summary.tsv").readLines()*.split("\t")
+            def summary = [lines[0], lines[1]].transpose().collectEntries()
+            assert summary.negative_space_bp == "751"
+            assert summary.negative_space_bp_outside_target == "0"
+            assert (summary.duplex_bases as long) > 200000
+            // the planted variants are not in the negative space, so no position looks germline, and the
+            // clipped BAM has no mate overlaps or unmasked low-quality bases
+            ["germline_positions", "overlap_bases", "low_quality_bases", "spot_check_disagreements"].each { key ->
+                assert summary[key] == "0"
+            }
+            assert (summary.error_rate as double) < 1e-4
+
+            // the MultiQC report has the error-rate section and its general statistics column
+            def multiqc_data = new File("$outputDir/QC/multiqc/multiqc_data")
+            assert multiqc_data.list().any { it.startsWith("duplex_errors") }
+            assert new File("$multiqc_data/multiqc_general_stats.txt").readLines()[0].contains("error_rate")
         }
     }
 
