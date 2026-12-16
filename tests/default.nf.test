@@ -3,6 +3,37 @@ nextflow_pipeline {
     name "Test the pipeline"
     script "main.nf"
 
+    // The filtered VCF of the test sample against the planted-variant test reference (conf/test.config,
+    // tests/scripts/make_planted_variant_reference.py): every read carries the planted changes, so the SNVs are
+    // 1/1 and the indels, which nvc and filter_pileup.py count next to the reference base, about half of the
+    // depth. The only other call is a C>G of 3 reads inside the deletion, from reads that end in it and were
+    // aligned with mismatches instead of the gap. `gt` overrides the expected GT of a position; without
+    // `checkGt` only the positions and alleles are checked.
+    def checkPlantedVariants = { File vcf, Map gt, boolean checkGt = true ->
+        def records = vcf.readLines().findAll { !it.startsWith("#") }.collect { it.split("\t") }
+        def calls = records.collectEntries { r -> [(r[1]): r] }
+        def expected = [
+            "110000": ["A", "G", "1/1"],
+            "110150": ["A", "T", "1/1"],
+            "110300": ["C", "T", "1/1"],
+            "110450": ["G", "C", "1/1"],
+            "110500": ["GAC", "G", "0/1"],
+            "110605": ["C", "CG", "0/1"],
+            "110502": ["C", "G", "1/1"],
+        ]
+        assert calls.keySet() == expected.keySet()
+        expected.each { pos, e ->
+            def r = calls[pos]
+            assert r[0] == "NARG01000009.1"
+            assert [r[3], r[4]] == [e[0], e[1]]
+            if (checkGt) {
+                assert r[9].split(":")[0] == gt.get(pos, e[2])
+                def dp = r[7].split(";").find { it.startsWith("DP=") }.substring(3) as int
+                assert pos == "110502" ? dp == 3 : dp > 250
+            }
+        }
+    }
+
     test("Test profile") {
 
         when {
@@ -19,8 +50,7 @@ nextflow_pipeline {
             assert new File("$outputDir/consensus/NanoMB1Rep1_consensus_mapped_merged_filtered.bam").exists()
 
             // variant calling with the default pileup caller: the clipped consensus BAM, the mpileup records
-            // of the candidate positions and the filtered VCF; the test data has no real variants, so the
-            // filtered VCF only has its header
+            // of the candidate positions and the filtered VCF with the planted variants of the test reference
             assert new File("$outputDir/consensus/NanoMB1Rep1_consensus_mapped_merged_filtered_clipped.bam").exists()
             assert new File("$outputDir/variants/NanoMB1Rep1.pileup.vcf.gz").exists()
             assert !new File("$outputDir/variants/NanoMB1Rep1.vcf").exists()
@@ -30,6 +60,7 @@ nextflow_pipeline {
             assert filtered_header.any { it.startsWith("##source=filter_pileup.py") }
             assert filtered_header.any { it.startsWith("##FORMAT=<ID=DP,") }
             assert filtered_header.find { it.startsWith("#CHROM") }.endsWith("\tNanoMB1Rep1")
+            checkPlantedVariants(filtered_vcf, ["110605": "1/0"])
 
             // samtools flagstat reads the duplicate-marked BAM, so its duplicate count is Picard's
             def flagstat = new File("$outputDir/QC/samtools/flagstat/NanoMB1Rep1_mapped.flagstat").readLines()
@@ -126,6 +157,9 @@ nextflow_pipeline {
             assert filtered_vcf.exists()
             assert filtered_vcf.readLines().any { it.startsWith("##FORMAT=<ID=DP,") }
             assert !new File("$outputDir/variants/NanoMB1Rep1.pileup.vcf.gz").exists()
+            // nvc (not the default caller) finds the same variants; the genotypes and counts are checked on
+            // the pileup caller only
+            checkPlantedVariants(filtered_vcf, [:], false)
         }
     }
 

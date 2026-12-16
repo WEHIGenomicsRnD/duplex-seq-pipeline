@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The test profile uses a copy of the test reference with planted variants (four SNVs, a 2 bp deletion and a 1 bp
+  insertion in the target window; `tests/scripts/make_planted_variant_reference.py`), so variant calling has real calls,
+  and the nf-tests check the filtered VCFs of both callers (#11).
+
 ## [0.2.1] - 2026-12-04
 
 ### Added
