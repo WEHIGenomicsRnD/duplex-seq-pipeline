@@ -102,6 +102,10 @@ workflow DUPLEXSEQ {
     }
     ch_fastq_screen_db = params.fastq_screen_db ? channel.value(file(params.fastq_screen_db, checkIfExists: true, type: 'dir')) : channel.empty()
     // the per-base duplex error rate runs only with a negative-space BED file
+    def error_options = ['error_strata_bed', 'error_excludelist_bed'].findAll { params[it] }
+    if (!params.negative_space_bed && error_options) {
+        log.warn("${error_options.collect { "--${it}" }.join(' and ')} only apply with --negative_space_bed: no duplex error rate is computed")
+    }
     ch_negative_space_bed = params.negative_space_bed ? file(params.negative_space_bed, checkIfExists: true) : []
     ch_error_strata_bed = params.error_strata_bed ? file(params.error_strata_bed, checkIfExists: true) : []
     ch_error_excludelist_bed = params.error_excludelist_bed ? file(params.error_excludelist_bed, checkIfExists: true) : []

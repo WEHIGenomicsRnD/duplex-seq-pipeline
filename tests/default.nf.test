@@ -39,6 +39,8 @@ nextflow_pipeline {
         when {
             params {
                 outdir = "$outputDir"
+                // ignored without --negative_space_bed, with a warning
+                error_excludelist_bed = "${baseDir}/tests/data/error_excludelist/target.bed"
             }
         }
 
@@ -62,8 +64,10 @@ nextflow_pipeline {
             assert filtered_header.find { it.startsWith("#CHROM") }.endsWith("\tNanoMB1Rep1")
             checkPlantedVariants(filtered_vcf, ["110605": "1/0"])
 
-            // the error rate is only computed with a negative-space BED file
+            // the error rate is only computed with a negative-space BED file; the excludelist alone only warns
             assert !new File("$outputDir/QC/duplex_errors").exists()
+            // nf-test runs nextflow with -quiet, so warnings are only in the log, not in workflow.stdout
+            assert new File("$launchDir/meta/nextflow.log").text.contains("--error_excludelist_bed only apply with --negative_space_bed")
 
             // samtools flagstat reads the duplicate-marked BAM, so its duplicate count is Picard's
             def flagstat = new File("$outputDir/QC/samtools/flagstat/NanoMB1Rep1_mapped.flagstat").readLines()
@@ -175,6 +179,9 @@ nextflow_pipeline {
                 outdir = "$outputDir"
                 // the target window without the planted variants (SNVs at their position, indels padded)
                 negative_space_bed = "${baseDir}/tests/data/negative_space.bed"
+                // 10 negative-space positions, in a file with the name of the target BED (tests/data/target.bed):
+                // the two must not collide when staged
+                error_excludelist_bed = "${baseDir}/tests/data/error_excludelist/target.bed"
             }
         }
 
@@ -195,6 +202,8 @@ nextflow_pipeline {
             ["germline_positions", "overlap_bases", "low_quality_bases", "spot_check_disagreements"].each { key ->
                 assert summary[key] == "0"
             }
+            // the reads' bases at the 10 excludelist positions are left out
+            assert (summary.excludelist_bases as long) > 0
             assert (summary.error_rate as double) < 1e-4
             // the 751 bp negative space is a single 1 kb block, too few to bootstrap: the interval is the Poisson one
             assert summary.bootstrap_blocks == "1"

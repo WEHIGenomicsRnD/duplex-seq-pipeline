@@ -11,11 +11,12 @@ process DUPLEX_ERRORS {
     input:
     tuple val(meta), path(bam), path(bai)
     tuple val(meta2), path(fasta), path(fai)
-    path negative_bed
-    // the strata, excludelist and target BED files are optional ([])
-    path strata_bed
-    path excludelist_bed
-    path target_bed
+    // each BED file in its own folder, so files with the same name do not collide; the strata, excludelist and
+    // target BED files are optional ([])
+    path negative_bed, stageAs: 'negative/*'
+    path strata_bed, stageAs: 'strata/*'
+    path excludelist_bed, stageAs: 'excludelist/*'
+    path target_bed, stageAs: 'target/*'
 
     output:
     tuple val(meta), path("*.counts.tsv.gz"), emit: counts
@@ -37,7 +38,8 @@ process DUPLEX_ERRORS {
     // ext.args: options of the scanner; ext.args2: options of bin/duplex_errors_summary.py
     def args = task.ext.args ?: ''
     def args2 = task.ext.args2 ?: ''
-    def prefix = task.ext.prefix ?: "${meta.id}.duplex_errors"
+    // every output ends in .duplex_errors.<suffix>, which the MultiQC plugin looks for, whatever ext.prefix is
+    def prefix = "${task.ext.prefix ?: meta.id}.duplex_errors"
     def strata = strata_bed ? "--strata-bed ${strata_bed}" : ''
     def excludelist = excludelist_bed ? "--excludelist-bed ${excludelist_bed}" : ''
     def target = target_bed ? "--target-bed ${target_bed}" : ''
@@ -61,7 +63,7 @@ process DUPLEX_ERRORS {
     """
 
     stub:
-    def prefix = task.ext.prefix ?: "${meta.id}.duplex_errors"
+    def prefix = "${task.ext.prefix ?: meta.id}.duplex_errors"
     """
     for f in counts events sites blocks; do
         echo | gzip > ${prefix}.\$f.tsv.gz
