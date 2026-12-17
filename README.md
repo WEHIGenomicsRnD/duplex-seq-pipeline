@@ -27,6 +27,8 @@ same alignments, and the remaining differences were traced to tool versions, mai
    duplex metrics of
    [calc-duplex-metrics](https://github.com/WEHIGenomicsRnD/calculate-duplex-metrics), all in a single MultiQC report that
    includes the duplex metrics (via the [duplex-multiqc](https://github.com/WEHIGenomicsRnD/duplex-multiqc) plugin).
+6. **Duplex error rate** (with `--negative_space_bed`): the per-base error rate of the duplex consensus reads over positions
+   known to be reference, broken down by the read and base features that explain where errors occur (see below).
 
 ## Running
 
@@ -90,21 +92,22 @@ files are only kept in the work directory.
 
 The main parameters (all in `nextflow_schema.json`):
 
-| Parameter                             | Default             | Description                                                                                                                                                                                                                                                          |
-| ------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--merge_lanes`                       | `false`             | The rows of a sample in the samplesheet are its lanes: merge them (see above).                                                                                                                                                                                       |
-| `--input`, `--outdir`                 |                     | The samplesheet and the output directory (`results`).                                                                                                                                                                                                                |
-| `--fasta`                             |                     | Reference genome FASTA (may be gzipped). `--fasta_fai`, `--dict` and `--bwa` take indexes that already exist.                                                                                                                                                        |
-| `--read_structure`                    | `3M2S146T 3M2S146T` | fgbio read structure of the two reads. It also sets the read length (`--rlen`) and the bases before the template (`--skips`) of calc-duplex-metrics, each the mean over the two reads, rounded.                                                                      |
-| `--umis`                              |                     | Text file of known UMIs (one per line); UMIs are corrected against it. Without it no correction is done.                                                                                                                                                             |
-| `--target_bed`                        |                     | BED file of target regions; adds the on-target rates to the duplex metrics and restricts variant calling to the regions.                                                                                                                                             |
-| `--fastq_screen_db`                   |                     | FastQ Screen database folder: the `FastQ_Screen_Genomes` layout of `fastq_screen --get_genomes`, with a `fastq_screen.conf`. FastQ Screen is skipped without it. `tests/scripts/build_fastq_screen_db.sh` builds a small one for tests.                              |
-| `--run_qualimap`                      | `false`             | Run Qualimap (resource-intensive).                                                                                                                                                                                                                                   |
-| `--output_read_info`                  | `false`             | Write the read info table (`QC/read_info`) and compute the duplex metrics from it instead of from the BAM.                                                                                                                                                           |
-| `--markdup_duplex_umi`                | `true`              | Mark duplicates per duplex molecule (the UMIs `A-B` and `B-A` of the two strands count as one). Turn it off for single-UMI read structures, or to mark per strand as release 0.1.0 does.                                                                             |
-| `--variant_caller`                    | `pileup`            | `pileup` (bcftools mpileup and `bin/filter_pileup.py`) or `nvc`, the naive variant caller of release 0.1.0, which is much slower on samples with many off-target reads. Both write the same VCF fields; see [Variant calling](#variant-calling) for the differences. |
-| `--variant_calling_padding`           | `10`                | Bases added to both sides of the `--target_bed` regions for variant calling only (the QC uses the regions as they are).                                                                                                                                              |
-| `--multiqc_config`, `--multiqc_title` |                     | A MultiQC config that is applied on top of the packaged one, and a report title.                                                                                                                                                                                     |
+| Parameter                             | Default             | Description                                                                                                                                                                                                                                                            |
+| ------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--merge_lanes`                       | `false`             | The rows of a sample in the samplesheet are its lanes: merge them (see above).                                                                                                                                                                                         |
+| `--input`, `--outdir`                 |                     | The samplesheet and the output directory (`results`).                                                                                                                                                                                                                  |
+| `--fasta`                             |                     | Reference genome FASTA (may be gzipped). `--fasta_fai`, `--dict` and `--bwa` take indexes that already exist.                                                                                                                                                          |
+| `--read_structure`                    | `3M2S146T 3M2S146T` | fgbio read structure of the two reads. It also sets the read length (`--rlen`) and the bases before the template (`--skips`) of calc-duplex-metrics, each the mean over the two reads, rounded.                                                                        |
+| `--umis`                              |                     | Text file of known UMIs (one per line); UMIs are corrected against it. Without it no correction is done.                                                                                                                                                               |
+| `--target_bed`                        |                     | BED file of target regions; adds the on-target rates to the duplex metrics and restricts variant calling to the regions.                                                                                                                                               |
+| `--fastq_screen_db`                   |                     | FastQ Screen database folder: the `FastQ_Screen_Genomes` layout of `fastq_screen --get_genomes`, with a `fastq_screen.conf`. FastQ Screen is skipped without it. `tests/scripts/build_fastq_screen_db.sh` builds a small one for tests.                                |
+| `--run_qualimap`                      | `false`             | Run Qualimap (resource-intensive).                                                                                                                                                                                                                                     |
+| `--output_read_info`                  | `false`             | Write the read info table (`QC/read_info`) and compute the duplex metrics from it instead of from the BAM.                                                                                                                                                             |
+| `--markdup_duplex_umi`                | `true`              | Mark duplicates per duplex molecule (the UMIs `A-B` and `B-A` of the two strands count as one). Turn it off for single-UMI read structures, or to mark per strand as release 0.1.0 does.                                                                               |
+| `--variant_caller`                    | `pileup`            | `pileup` (bcftools mpileup and `bin/filter_pileup.py`) or `nvc`, the naive variant caller of release 0.1.0, which is much slower on samples with many off-target reads. Both write the same VCF fields; see [Variant calling](#variant-calling) for the differences.   |
+| `--variant_calling_padding`           | `10`                | Bases added to both sides of the `--target_bed` regions for variant calling only (the QC uses the regions as they are).                                                                                                                                                |
+| `--negative_space_bed`                |                     | BED file of positions asserted to be reference in every sample; turns on the duplex error rate (see [Duplex error rate](#duplex-error-rate)). `--error_strata_bed` (repeat classes, 4th column), `--error_excludelist_bed` and `--error_germline_vaf` (0.2) refine it. |
+| `--multiqc_config`, `--multiqc_title` |                     | A MultiQC config that is applied on top of the packaged one, and a report title.                                                                                                                                                                                       |
 
 The consensus calling and filtering options (`--min_reads`, `--min_base_quality`, ...) and the variant calling options
 (`--min_reads2`, `--ploidy`) keep the names and defaults of `config/config.yaml`; `ref` is now `--fasta`, and
@@ -147,18 +150,45 @@ only looks at the padded regions, and nvc is given only the reads that overlap t
 time grows with the number of separately covered stretches of the genome, so off-target reads such as chimeric read
 pairs make it very slow); both then report only positions in the regions.
 
+### Duplex error rate
+
+With `--negative_space_bed`, `DUPLEX_ERRORS` measures the per-base duplex error rate: mismatching duplex consensus bases
+over all duplex consensus bases at the positions of the BED file (the negative space), which are asserted to be reference
+in every sample. It reads the clipped consensus BAM, so no base is counted twice, with the read filters of variant calling
+(`--min_mapq`; duplicates, secondary and QC-failed records left out) and only A/C/G/T calls (FilterConsensusReads has
+masked the bases below `--min_base_quality` to N). The counts are broken down by substitution class, read cycle, distance
+from the fragment end, family size (`cD`), the depth of the weaker and the stronger strand at the base (`ad`, `bd`), the
+agreement of the two strand consensuses (`ac`, `bc`) and, with `--error_strata_bed`, a repeat class.
+
+- **The negative space** is yours to build: for example the high-confidence regions of the sample with its known variants
+  removed, SNVs at their position and indels padded (local realignment moves errors around them), and any mosaic or
+  low-frequency variants you know of. The BED must be sorted (`sort -k1,1 -k2,2n`) and not overlap (`bedtools merge`).
+- A position where the sample's most frequent alt base has at least 2 duplex bases and more than `--error_germline_vaf`
+  (0.2) of them is taken as a missed germline variant and left out (it is listed in the sites file). `--error_excludelist_bed`
+  leaves out positions you know to be recurrent errors.
+- The rate is given three ways: every mismatching base with a Poisson interval (assumes independent errors), each mismatching
+  position and alt base once (a rate that a few hotspots do not dominate), and every mismatching base with a block-bootstrap
+  interval from resampling 1 kb blocks of the negative space (the headline interval, as errors cluster at recurring
+  positions). The headline interval is never narrower than the Poisson one, and with fewer than 30 blocks that have
+  duplex bases (a small negative space) it is the Poisson interval; `error_rate_interval` in the summary says which.
+
+The counting is done by [duplex-errors](https://github.com/WEHIGenomicsRnD/duplex-errors), a Rust tool (its own repository and container image) that reads the
+BAM once and decodes the per-base tags of each read once, and `bin/duplex_errors_summary.py` computes the rates. The tool
+stops on a BAM whose per-base tags are not in SEQ's orientation (made before the fgbio tag fix) or not clipped with SEQ.
+
 ## Outputs
 
-| Directory         | Content                                                                                                                                                                                                                           |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reference/`      | The indexes that were built (`.fai`, `.dict`, `bwa/`).                                                                                                                                                                            |
-| `mapped_bams/`    | `<sample>_mapped_merged.bam`: the aligned BAM with the UMI tags.                                                                                                                                                                  |
-| `grouped_by_umi/` | The BAM grouped by UMI and the family size histogram.                                                                                                                                                                             |
-| `consensus/`      | The duplex consensus reads: unmapped, mapped, filtered (`_filtered.bam`) and clipped for variant calling (`_filtered_clipped.bam`).                                                                                               |
-| `variants/`       | `<sample>_filtered.vcf`, the variant calls, and the raw calls: `<sample>.pileup.vcf.gz` (the mpileup records of the candidate positions) or, with `--variant_caller nvc`, `<sample>.vcf` from nvc.                                |
-| `QC/`             | FastQC, FastQ Screen, MarkDuplicates metrics, samtools, Qualimap, `mosdepth/` (coverage of the duplex reads), `duplex_metrics/` and, with `--output_read_info`, `read_info/`. The consensus reads have their own `QC/consensus/`. |
-| `QC/multiqc/`     | The MultiQC report (`multiqc_report.html`).                                                                                                                                                                                       |
-| `pipeline_info/`  | Tool versions (`software_versions.yml`), the execution report, timeline, trace and DAG.                                                                                                                                           |
+| Directory           | Content                                                                                                                                                                                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reference/`        | The indexes that were built (`.fai`, `.dict`, `bwa/`).                                                                                                                                                                                                                      |
+| `mapped_bams/`      | `<sample>_mapped_merged.bam`: the aligned BAM with the UMI tags.                                                                                                                                                                                                            |
+| `grouped_by_umi/`   | The BAM grouped by UMI and the family size histogram.                                                                                                                                                                                                                       |
+| `consensus/`        | The duplex consensus reads: unmapped, mapped, filtered (`_filtered.bam`) and clipped for variant calling (`_filtered_clipped.bam`).                                                                                                                                         |
+| `variants/`         | `<sample>_filtered.vcf`, the variant calls, and the raw calls: `<sample>.pileup.vcf.gz` (the mpileup records of the candidate positions) or, with `--variant_caller nvc`, `<sample>.vcf` from nvc.                                                                          |
+| `QC/`               | FastQC, FastQ Screen, MarkDuplicates metrics, samtools, Qualimap, `mosdepth/` (coverage of the duplex reads), `duplex_metrics/` and, with `--output_read_info`, `read_info/`. The consensus reads have their own `QC/consensus/`.                                           |
+| `QC/duplex_errors/` | With `--negative_space_bed`, per sample: `<sample>.duplex_errors.summary.tsv` (the rates and checks), `.breakdowns.tsv` (rate per bin), the counts, events (every mismatching base), sites, blocks and QC files of the scanner, and the `.json` read by the MultiQC plugin. |
+| `QC/multiqc/`       | The MultiQC report (`multiqc_report.html`).                                                                                                                                                                                                                                 |
+| `pipeline_info/`    | Tool versions (`software_versions.yml`), the execution report, timeline, trace and DAG.                                                                                                                                                                                     |
 
 ## Development
 

@@ -3,11 +3,44 @@ nextflow_pipeline {
     name "Test the pipeline"
     script "main.nf"
 
+    // The filtered VCF of the test sample against the planted-variant test reference (conf/test.config,
+    // tests/scripts/make_planted_variant_reference.py): every read carries the planted changes, so the SNVs are
+    // 1/1 and the indels, which nvc and filter_pileup.py count next to the reference base, about half of the
+    // depth. The only other call is a C>G of 3 reads inside the deletion, from reads that end in it and were
+    // aligned with mismatches instead of the gap. `gt` overrides the expected GT of a position; without
+    // `checkGt` only the positions and alleles are checked.
+    def checkPlantedVariants = { File vcf, Map gt, boolean checkGt = true ->
+        def records = vcf.readLines().findAll { !it.startsWith("#") }.collect { it.split("\t") }
+        def calls = records.collectEntries { r -> [(r[1]): r] }
+        def expected = [
+            "110000": ["A", "G", "1/1"],
+            "110150": ["A", "T", "1/1"],
+            "110300": ["C", "T", "1/1"],
+            "110450": ["G", "C", "1/1"],
+            "110500": ["GAC", "G", "0/1"],
+            "110605": ["C", "CG", "0/1"],
+            "110502": ["C", "G", "1/1"],
+        ]
+        assert calls.keySet() == expected.keySet()
+        expected.each { pos, e ->
+            def r = calls[pos]
+            assert r[0] == "NARG01000009.1"
+            assert [r[3], r[4]] == [e[0], e[1]]
+            if (checkGt) {
+                assert r[9].split(":")[0] == gt.get(pos, e[2])
+                def dp = r[7].split(";").find { it.startsWith("DP=") }.substring(3) as int
+                assert pos == "110502" ? dp == 3 : dp > 250
+            }
+        }
+    }
+
     test("Test profile") {
 
         when {
             params {
                 outdir = "$outputDir"
+                // ignored without --negative_space_bed, with a warning
+                error_excludelist_bed = "${baseDir}/tests/data/error_excludelist/target.bed"
             }
         }
 
@@ -19,8 +52,7 @@ nextflow_pipeline {
             assert new File("$outputDir/consensus/NanoMB1Rep1_consensus_mapped_merged_filtered.bam").exists()
 
             // variant calling with the default pileup caller: the clipped consensus BAM, the mpileup records
-            // of the candidate positions and the filtered VCF; the test data has no real variants, so the
-            // filtered VCF only has its header
+            // of the candidate positions and the filtered VCF with the planted variants of the test reference
             assert new File("$outputDir/consensus/NanoMB1Rep1_consensus_mapped_merged_filtered_clipped.bam").exists()
             assert new File("$outputDir/variants/NanoMB1Rep1.pileup.vcf.gz").exists()
             assert !new File("$outputDir/variants/NanoMB1Rep1.vcf").exists()
@@ -30,6 +62,12 @@ nextflow_pipeline {
             assert filtered_header.any { it.startsWith("##source=filter_pileup.py") }
             assert filtered_header.any { it.startsWith("##FORMAT=<ID=DP,") }
             assert filtered_header.find { it.startsWith("#CHROM") }.endsWith("\tNanoMB1Rep1")
+            checkPlantedVariants(filtered_vcf, ["110605": "1/0"])
+
+            // the error rate is only computed with a negative-space BED file; the excludelist alone only warns
+            assert !new File("$outputDir/QC/duplex_errors").exists()
+            // nf-test runs nextflow with -quiet, so warnings are only in the log, not in workflow.stdout
+            assert new File("$launchDir/meta/nextflow.log").text.contains("--error_excludelist_bed only apply with --negative_space_bed")
 
             // samtools flagstat reads the duplicate-marked BAM, so its duplicate count is Picard's
             def flagstat = new File("$outputDir/QC/samtools/flagstat/NanoMB1Rep1_mapped.flagstat").readLines()
@@ -126,6 +164,57 @@ nextflow_pipeline {
             assert filtered_vcf.exists()
             assert filtered_vcf.readLines().any { it.startsWith("##FORMAT=<ID=DP,") }
             assert !new File("$outputDir/variants/NanoMB1Rep1.pileup.vcf.gz").exists()
+            // nvc (not the default caller) finds the same variants; the genotypes and counts are checked on
+            // the pileup caller only
+            checkPlantedVariants(filtered_vcf, [:], false)
+        }
+    }
+
+    test("Test profile with the duplex error rate") {
+
+        tag "duplex_errors"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                // the target window without the planted variants (SNVs at their position, indels padded)
+                negative_space_bed = "${baseDir}/tests/data/negative_space.bed"
+                // 10 negative-space positions, in a file with the name of the target BED (tests/data/target.bed):
+                // the two must not collide when staged
+                error_excludelist_bed = "${baseDir}/tests/data/error_excludelist/target.bed"
+            }
+        }
+
+        then {
+            assert workflow.success
+
+            def prefix = "$outputDir/QC/duplex_errors/NanoMB1Rep1.duplex_errors"
+            ["counts.tsv.gz", "events.tsv.gz", "sites.tsv.gz", "blocks.tsv.gz", "qc.tsv", "summary.tsv", "breakdowns.tsv", "json"].each { suffix ->
+                assert new File("${prefix}.${suffix}").exists()
+            }
+            def lines = new File("${prefix}.summary.tsv").readLines()*.split("\t")
+            def summary = [lines[0], lines[1]].transpose().collectEntries()
+            assert summary.negative_space_bp == "751"
+            assert summary.negative_space_bp_outside_target == "0"
+            assert (summary.duplex_bases as long) > 200000
+            // the planted variants are not in the negative space, so no position looks germline, and the
+            // clipped BAM has no mate overlaps or unmasked low-quality bases
+            ["germline_positions", "overlap_bases", "low_quality_bases", "spot_check_disagreements"].each { key ->
+                assert summary[key] == "0"
+            }
+            // the reads' bases at the 10 excludelist positions are left out
+            assert (summary.excludelist_bases as long) > 0
+            assert (summary.error_rate as double) < 1e-4
+            // the 751 bp negative space is a single 1 kb block, too few to bootstrap: the interval is the Poisson one
+            assert summary.bootstrap_blocks == "1"
+            assert summary.error_rate_interval == "poisson"
+            assert [summary.error_rate_lo, summary.error_rate_hi] == [summary.error_rate_poisson_lo, summary.error_rate_poisson_hi]
+            assert (summary.error_rate_hi as double) > 0
+
+            // the MultiQC report has the error-rate section and its general statistics column
+            def multiqc_data = new File("$outputDir/QC/multiqc/multiqc_data")
+            assert multiqc_data.list().any { it.startsWith("duplex_errors") }
+            assert new File("$multiqc_data/multiqc_general_stats.txt").readLines()[0].contains("error_rate")
         }
     }
 
