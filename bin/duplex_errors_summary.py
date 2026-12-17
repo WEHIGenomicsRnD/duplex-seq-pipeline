@@ -13,10 +13,17 @@ assumes independent errors is then too narrow:
     * block bootstrap: every mismatching base, with a percentile interval from resampling the
         1 kb negative-space blocks (the headline interval).
 
+The headline interval is never narrower than the all-events Poisson interval: each bound is the wider
+of the two. With fewer than --min_bootstrap_blocks blocks that have bases, the bootstrap is not run
+and the headline interval is the Poisson one (error_rate_interval says which was used): with few
+blocks the resamples barely vary, and a single block, or no mismatches at all, gives a zero-width
+interval.
+
 The rates per bin of each breakdown and of two two-way tables (cycle by family size, family size by
 weaker-strand depth) have the all-events interval. The 12 reference-strand substitution classes get
 rates; the 96-channel trinucleotide profile (pyrimidine-centred counts) is only given with at least
---min_events_for_profile events, as smaller counts leave most channels near empty.
+--min_events_for_profile events in its channels (events with an N in their context are not counted),
+as smaller counts leave most channels near empty.
 
 Writes <out_prefix>.summary.tsv (one row: the sample's summary fields), <out_prefix>.breakdowns.tsv
 (one row per bin) and <out_prefix>.json (all of it, for the duplex-multiqc plugin).
@@ -59,12 +66,21 @@ def parse_args():
     parser.add_argument("--seed", type=int, default=1, help="Seed of the bootstrap (default: 1).")
     parser.add_argument("--confidence", type=float, default=0.95, help="Interval coverage (default: 0.95).")
     parser.add_argument(
+        "--min_bootstrap_blocks",
+        type=int,
+        default=30,
+        help="Blocks with bases needed for the block bootstrap; fewer use the Poisson interval (default: 30).",
+    )
+    parser.add_argument(
         "--min_events_for_profile",
         type=int,
         default=500,
         help="Events needed for the trinucleotide profile (default: 500).",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not 0 < args.confidence < 1:
+        parser.error("--confidence must be between 0 and 1")
+    return args
 
 
 def read_table(path):
@@ -103,12 +119,12 @@ def rate_entry(bases, mismatches, confidence):
     }
 
 
-def block_bootstrap(blocks, n_resamples, seed, confidence):
-    """Percentile interval of the rate from resampling the blocks that have bases."""
-    bases = np.array([int(b["bases"]) for b in blocks if int(b["bases"]) > 0], dtype=np.float64)
-    mism = np.array([int(b["mismatches"]) for b in blocks if int(b["bases"]) > 0], dtype=np.float64)
-    if len(bases) == 0 or n_resamples <= 0:
+def block_bootstrap(blocks, n_resamples, seed, confidence, min_blocks):
+    """Percentile interval of the rate from resampling the blocks that have bases (None with fewer than min_blocks)."""
+    kept = [(int(b["bases"]), int(b["mismatches"])) for b in blocks if int(b["bases"]) > 0]
+    if len(kept) < max(min_blocks, 1) or n_resamples <= 0:
         return None, None
+    bases, mism = np.array(kept, dtype=np.float64).T
     rng = np.random.default_rng(seed)
     rates = np.empty(n_resamples)
     for i in range(n_resamples):
@@ -127,7 +143,7 @@ def pyrimidine_channel(context, ref, alt):
     return f"{context[0]}[{ref}>{alt}]{context[2]}"
 
 
-def summarise(scan_prefix, sample, n_resamples, seed, confidence, min_events_for_profile):
+def summarise(scan_prefix, sample, n_resamples, seed, confidence, min_bootstrap_blocks, min_events_for_profile):
     header, counts = read_table(f"{scan_prefix}.counts.tsv.gz")
     _, events = read_table(f"{scan_prefix}.events.tsv.gz")
     _, blocks = read_table(f"{scan_prefix}.blocks.tsv.gz")
@@ -142,8 +158,13 @@ def summarise(scan_prefix, sample, n_resamples, seed, confidence, min_events_for
     site_alleles = len({(e["contig"], e["pos"], e["alt"]) for e in events})
 
     overall = rate_entry(total_bases, total_mm, confidence)
-    boot_lo, boot_hi = block_bootstrap(blocks, n_resamples, seed, confidence)
+    boot_lo, boot_hi = block_bootstrap(blocks, n_resamples, seed, confidence, min_bootstrap_blocks)
     site = rate_entry(total_bases, site_alleles, confidence)
+    # the headline interval: the bootstrap widened to at least the Poisson interval, or the Poisson interval alone
+    if boot_lo is None:
+        interval, headline_lo, headline_hi = "poisson", overall["lo"], overall["hi"]
+    else:
+        interval, headline_lo, headline_hi = "bootstrap", min(boot_lo, overall["lo"]), max(boot_hi, overall["hi"])
 
     def as_int(key):
         value = qc.get(key, "NA")
@@ -157,8 +178,10 @@ def summarise(scan_prefix, sample, n_resamples, seed, confidence, min_events_for
         "duplex_bases": total_bases,
         "mismatches": total_mm,
         "error_rate": overall["rate"],
-        "error_rate_lo": boot_lo,
-        "error_rate_hi": boot_hi,
+        "error_rate_lo": headline_lo,
+        "error_rate_hi": headline_hi,
+        "error_rate_interval": interval,
+        "bootstrap_blocks": sum(1 for b in blocks if int(b["bases"]) > 0),
         "error_rate_poisson_lo": overall["lo"],
         "error_rate_poisson_hi": overall["hi"],
         "site_alleles": site_alleles,
@@ -211,12 +234,13 @@ def summarise(scan_prefix, sample, n_resamples, seed, confidence, min_events_for
                 sub_mm[f"{r['ref']}>{alt}"] += int(r[f"alt_{alt}"])
     substitutions = [dict(bin=s, **rate_entry(ref_bases[s[0]], sub_mm[s], confidence)) for s in SUBSTITUTIONS]
 
+    # events with an N in their context have no channel and do not count towards --min_events_for_profile
+    channels = defaultdict(int)
+    for e in events:
+        if all(c in BASES for c in e["context"]):
+            channels[pyrimidine_channel(e["context"], e["ref"], e["alt"])] += 1
     profile = None
-    if len(events) >= min_events_for_profile:
-        channels = defaultdict(int)
-        for e in events:
-            if all(c in BASES for c in e["context"]):
-                channels[pyrimidine_channel(e["context"], e["ref"], e["alt"])] += 1
+    if sum(channels.values()) >= min_events_for_profile:
         profile = [
             {"bin": f"{x}[{r}>{a}]{y}", "mismatches": channels[f"{x}[{r}>{a}]{y}"]}
             for r in "CT"
@@ -246,7 +270,19 @@ def format_value(value):
     return str(value)
 
 
+def without_nan(value):
+    """The value with every NaN float, however deeply nested, replaced by None (NA in the TSVs, null in the JSON)."""
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    if isinstance(value, dict):
+        return {k: without_nan(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [without_nan(v) for v in value]
+    return value
+
+
 def write_outputs(result, out_prefix):
+    result = without_nan(result)
     summary = result["summary"]
     with open(f"{out_prefix}.summary.tsv", "w") as fh:
         fh.write("\t".join(summary) + "\n")
@@ -265,13 +301,19 @@ def write_outputs(result, out_prefix):
                 fh.write("\t".join(format_value(values.get(c)) for c in columns) + "\n")
 
     with open(f"{out_prefix}.json", "w") as fh:
-        json.dump(result, fh, indent=1, allow_nan=False, default=lambda v: None if math.isnan(v) else v)
+        json.dump(result, fh, indent=1, allow_nan=False)
 
 
 def main():
     args = parse_args()
     result = summarise(
-        args.scan_prefix, args.sample, args.bootstrap, args.seed, args.confidence, args.min_events_for_profile
+        args.scan_prefix,
+        args.sample,
+        args.bootstrap,
+        args.seed,
+        args.confidence,
+        args.min_bootstrap_blocks,
+        args.min_events_for_profile,
     )
     write_outputs(result, args.out_prefix)
 

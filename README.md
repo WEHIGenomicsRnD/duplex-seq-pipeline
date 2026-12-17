@@ -169,7 +169,8 @@ agreement of the two strand consensuses (`ac`, `bc`) and, with `--error_strata_b
 - The rate is given three ways: every mismatching base with a Poisson interval (assumes independent errors), each mismatching
   position and alt base once (a rate that a few hotspots do not dominate), and every mismatching base with a block-bootstrap
   interval from resampling 1 kb blocks of the negative space (the headline interval, as errors cluster at recurring
-  positions).
+  positions). The headline interval is never narrower than the Poisson one, and with fewer than 30 blocks that have
+  duplex bases (a small negative space) it is the Poisson interval; `error_rate_interval` in the summary says which.
 
 The counting is done by [duplex-errors](https://github.com/WEHIGenomicsRnD/duplex-errors), a Rust tool (its own repository and container image) that reads the
 BAM once and decodes the per-base tags of each read once, and `bin/duplex_errors_summary.py` computes the rates. The tool

@@ -196,6 +196,11 @@ nextflow_pipeline {
                 assert summary[key] == "0"
             }
             assert (summary.error_rate as double) < 1e-4
+            // the 751 bp negative space is a single 1 kb block, too few to bootstrap: the interval is the Poisson one
+            assert summary.bootstrap_blocks == "1"
+            assert summary.error_rate_interval == "poisson"
+            assert [summary.error_rate_lo, summary.error_rate_hi] == [summary.error_rate_poisson_lo, summary.error_rate_poisson_hi]
+            assert (summary.error_rate_hi as double) > 0
 
             // the MultiQC report has the error-rate section and its general statistics column
             def multiqc_data = new File("$outputDir/QC/multiqc/multiqc_data")
