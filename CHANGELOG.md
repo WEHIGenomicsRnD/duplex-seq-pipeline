@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- duplex-multiqc 0.1.2 (container `ghcr.io/wehigenomicsrnd/duplex-multiqc:0.1.2`), which adds the duplex error rate section.
 - The test profile uses a copy of the test reference with planted variants (four SNVs, a 2 bp deletion and a 1 bp
   insertion in the target window; `tests/scripts/make_planted_variant_reference.py`), so variant calling has real calls,
   and the nf-tests check the filtered VCFs of both callers (#11).
