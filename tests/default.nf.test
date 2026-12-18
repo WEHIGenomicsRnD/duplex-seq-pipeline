@@ -189,7 +189,7 @@ nextflow_pipeline {
             assert workflow.success
 
             def prefix = "$outputDir/QC/duplex_errors/NanoMB1Rep1.duplex_errors"
-            ["counts.tsv.gz", "events.tsv.gz", "sites.tsv.gz", "blocks.tsv.gz", "qc.tsv", "summary.tsv", "breakdowns.tsv", "json"].each { suffix ->
+            ["counts.tsv.gz", "events.tsv.gz", "sites.tsv.gz", "blocks.tsv.gz", "depth_hist.tsv.gz", "depth.tsv.gz", "qc.tsv", "summary.tsv", "breakdowns.tsv", "json"].each { suffix ->
                 assert new File("${prefix}.${suffix}").exists()
             }
             def lines = new File("${prefix}.summary.tsv").readLines()*.split("\t")
@@ -215,6 +215,13 @@ nextflow_pipeline {
             def multiqc_data = new File("$outputDir/QC/multiqc/multiqc_data")
             assert multiqc_data.list().any { it.startsWith("duplex_errors") }
             assert new File("$multiqc_data/multiqc_general_stats.txt").readLines()[0].contains("error_rate")
+
+            // with one sample the recurrence of the errors is reported per sample only (tests/duplex_recurrence.nf.test
+            // has two)
+            def recurrence = new File("$outputDir/QC/duplex_recurrence")
+            assert recurrence.list().sort() == ["duplex_recurrence.json", "recurrence_by_sample.tsv", "recurrence_summary.tsv"]
+            assert new groovy.json.JsonSlurper().parse(new File("$recurrence/duplex_recurrence.json")).run_skipped.contains("one sample")
+            assert multiqc_data.list().any { it.startsWith("duplex_recurrence") }
         }
     }
 

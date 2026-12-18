@@ -110,6 +110,26 @@ output:
           description: Bases and mismatches per 1 kb block of negative space (for the block bootstrap)
           pattern: "*.blocks.tsv.gz"
           ontologies: []
+  depth_hist:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.depth_hist.tsv.gz":
+          type: file
+          description: Counted positions per reference-strand trinucleotide context and duplex depth (depth 0 included)
+          pattern: "*.depth_hist.tsv.gz"
+          ontologies: []
+  depth:
+    - - meta:
+          type: map
+          description: Groovy Map containing sample information
+      - "*.depth.tsv.gz":
+          type: file
+          description: |
+            Duplex depth of every counted position with depth 1 or more (contig, pos, ref, context, depth); only
+            when the negative space has at most --depth-positions-max bp
+          pattern: "*.depth.tsv.gz"
+          ontologies: []
   qc:
     - - meta:
           type: map

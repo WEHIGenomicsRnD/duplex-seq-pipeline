@@ -33,6 +33,11 @@
                 "type": "string",
                 "errorMessage": "UMI file path cannot contain spaces",
                 "pattern": "^\\S+$"
+            },
+            "excludelist_source": {
+                "type": "boolean",
+                "errorMessage": "excludelist_source must be true or false",
+                "meta": ["excludelist_source"]
             }
         },
         "required": ["sample", "fastq_1", "fastq_2"]

@@ -1,7 +1,8 @@
 //
 // QC: FastQC, FastQ Screen, MarkDuplicates metrics, samtools stats/flagstat, Qualimap, the optional
 // read info table and the duplex metrics on the mapped and consensus BAMs, mosdepth coverage of the clipped
-// duplex BAM and, with a negative-space BED file, the per-base duplex error rate, summarised in a single MultiQC report.
+// duplex BAM and, with a negative-space BED file, the per-base duplex error rate and the recurrence of the errors
+// within and across samples, summarised in a single MultiQC report.
 // Consensus outputs get a `_consensus` prefix so they are separate samples in MultiQC.
 //
 
@@ -18,6 +19,7 @@ include { MOSDEPTH } from '../../../modules/nf-core/mosdepth/main'
 include { GET_READ_INFO } from '../../../modules/local/getreadinfo/main'
 include { CALC_DUPLEX_METRICS } from '../../../modules/local/calcduplexmetrics/main'
 include { DUPLEX_ERRORS } from '../../../modules/local/duplexerrors/main'
+include { DUPLEX_RECURRENCE } from '../../../modules/local/duplexrecurrence/main'
 include { MULTIQC } from '../../../modules/nf-core/multiqc/main'
 include { readStructureLengths } from '../utils_pipeline/main'
 
@@ -86,6 +88,35 @@ workflow QC {
     if (negative_space_bed) {
         DUPLEX_ERRORS(duplex_bam_bai, fasta_fai, negative_space_bed, error_strata_bed, error_excludelist_bed, target_bed)
         ch_multiqc_files = ch_multiqc_files.mix(DUPLEX_ERRORS.out.json.map { _meta, f -> f })
+
+        // recurrence of the errors within and across samples, and the excludelist: one task once every sample's
+        // error rate is done. The per-position depth file is only written for a small enough negative space, so
+        // it is joined with remainder (null without it)
+        ch_recurrence_input = DUPLEX_ERRORS.out.counts
+            .join(DUPLEX_ERRORS.out.events)
+            .join(DUPLEX_ERRORS.out.sites)
+            .join(DUPLEX_ERRORS.out.summary)
+            .join(DUPLEX_ERRORS.out.depth_hist)
+            .join(DUPLEX_ERRORS.out.depth, remainder: true)
+            .map { meta, counts, events, sites, summary, depth_hist, depth ->
+                [
+                    [id: meta.id, excludelist_source: meta.excludelist_source != false, prefix: events.name - ~/\.events\.tsv\.gz$/],
+                    [counts, events, sites, summary, depth_hist] + (depth ? [depth] : []),
+                ]
+            }
+            .toSortedList { a, b -> a[0].id <=> b[0].id }
+            .map { rows ->
+                def sources = rows.count { row -> row[0].excludelist_source }
+                if (rows.size() > 1 && sources == rows.size()) {
+                    log.warn("Every sample is an excludelist source of the duplex error excludelist. Mark the samples that should define it (pure controls, normal samples) with excludelist_source = true and the others false in the samplesheet: real variants shared by related samples would otherwise be excluded.")
+                }
+                if (rows.size() > 1 && sources == 0) {
+                    log.warn("No sample is an excludelist source (excludelist_source is false for every sample): the duplex error excludelist is empty")
+                }
+                [[id: 'duplex_recurrence'], rows.collect { row -> row[0] }, rows.collectMany { row -> row[1] }]
+            }
+        DUPLEX_RECURRENCE(ch_recurrence_input)
+        ch_multiqc_files = ch_multiqc_files.mix(DUPLEX_RECURRENCE.out.json.map { _meta, f -> f })
     }
 
     ch_multiqc_files = ch_multiqc_files
@@ -119,7 +150,7 @@ workflow QC {
     // MultiQC exits 0 when it does not know about the duplex plugin (for example a container without
     // duplex-multiqc), and --strict only catches a plugin that crashes. Either way the duplex section
     // would silently be missing, so fail when the plugin wrote none of its files (and, with a
-    // negative-space BED file, none of the error-rate files).
+    // negative-space BED file, none of the error-rate or error-recurrence files).
     def check_error_section = negative_space_bed as boolean
     MULTIQC.out.data.subscribe { _meta, data_dir ->
         def names = workflow.stubRun ? [] : data_dir.listFiles()*.name
@@ -128,6 +159,9 @@ workflow QC {
         }
         if (!workflow.stubRun && check_error_section && !names.any { n -> n.startsWith('duplex_errors') }) {
             error("The MultiQC report has no duplex error rate section: the MULTIQC container needs a duplex-multiqc plugin with the duplex_errors module (see conf/modules.config)")
+        }
+        if (!workflow.stubRun && check_error_section && !names.any { n -> n.startsWith('duplex_recurrence') }) {
+            error("The MultiQC report has no duplex error recurrence section: the MULTIQC container needs a duplex-multiqc plugin with the duplex_recurrence module (see conf/modules.config)")
         }
     }
 

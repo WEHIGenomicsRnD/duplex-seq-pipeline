@@ -6,7 +6,7 @@ process DUPLEX_ERRORS {
     // image is built and published by that repository. The conda environment has only the Python part: with
     // conda, put the scanner on the PATH (cargo install --git https://github.com/WEHIGenomicsRnD/duplex-errors).
     conda "${moduleDir}/environment.yml"
-    container 'ghcr.io/wehigenomicsrnd/duplex-errors:0.1.0'
+    container 'ghcr.io/wehigenomicsrnd/duplex-errors:0.2.0'
 
     input:
     tuple val(meta), path(bam), path(bai)
@@ -23,6 +23,9 @@ process DUPLEX_ERRORS {
     tuple val(meta), path("*.events.tsv.gz"), emit: events
     tuple val(meta), path("*.sites.tsv.gz"), emit: sites
     tuple val(meta), path("*.blocks.tsv.gz"), emit: blocks
+    tuple val(meta), path("*.depth_hist.tsv.gz"), emit: depth_hist
+    // only when the negative space is at most --depth-positions-max bp (ext.args)
+    tuple val(meta), path("*.depth.tsv.gz"), emit: depth, optional: true
     tuple val(meta), path("*.qc.tsv"), emit: qc
     tuple val(meta), path("*.summary.tsv"), emit: summary
     tuple val(meta), path("*.breakdowns.tsv"), emit: breakdowns
@@ -65,7 +68,7 @@ process DUPLEX_ERRORS {
     stub:
     def prefix = "${task.ext.prefix ?: meta.id}.duplex_errors"
     """
-    for f in counts events sites blocks; do
+    for f in counts events sites blocks depth_hist depth; do
         echo | gzip > ${prefix}.\$f.tsv.gz
     done
     touch ${prefix}.qc.tsv ${prefix}.summary.tsv ${prefix}.breakdowns.tsv

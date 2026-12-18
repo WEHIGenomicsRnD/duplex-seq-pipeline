@@ -1,0 +1,180 @@
+name: duplexrecurrence
+description: |
+  Recurrence of duplex errors within and across the samples of a run, from the DUPLEX_ERRORS outputs:
+  bin/duplex_recurrence.py compares the site-alleles with k or more supporting molecules against their expectation
+  under independent errors (per sample), and, with two or more samples, tests each site-allele's recurrence across
+  samples against chance (Poisson-binomial), writes an excludelist of the positions whose recurrence beats chance
+  (from the excludelist source samples) and the error rates recomputed without them.
+keywords:
+  - duplex
+  - error rate
+  - recurrence
+  - excludelist
+tools:
+  - duplex_recurrence.py:
+      description: Script of this pipeline (bin/duplex_recurrence.py)
+      tool_dev_url: https://github.com/WEHIGenomicsRnD/duplex-seq-pipeline/blob/main/bin/duplex_recurrence.py
+      identifier: ""
+  - pandas:
+      description: Data analysis in Python
+      homepage: https://pandas.pydata.org
+      licence: ["BSD-3-Clause"]
+      identifier: ""
+  - scipy:
+      description: Scientific computing in Python (binomial tails and Poisson intervals)
+      homepage: https://scipy.org
+      licence: ["BSD-3-Clause"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: Groovy Map of the run, e.g. [ id:'duplex_recurrence' ]
+    - samples:
+        type: list
+        description: |
+          One map per sample: [ id:, excludelist_source:, prefix: ], prefix being the name of the sample's
+          DUPLEX_ERRORS files without the suffix
+    - files:
+        type: file
+        description: |
+          The DUPLEX_ERRORS files of every sample: <prefix>.counts.tsv.gz, .events.tsv.gz, .sites.tsv.gz,
+          .depth_hist.tsv.gz, .summary.tsv and, when the scanner wrote it, .depth.tsv.gz
+        pattern: "*.{tsv,tsv.gz}"
+        ontologies: []
+output:
+  by_sample:
+    - - meta:
+          type: map
+          description: Groovy Map of the run
+      - recurrence_by_sample.tsv:
+          type: file
+          description: Observed against expected site-alleles with k or more molecules, per sample and k (1, 2, 3, 4+)
+          pattern: "recurrence_by_sample.tsv"
+          ontologies: []
+  summary:
+    - - meta:
+          type: map
+          description: Groovy Map of the run
+      - recurrence_summary.tsv:
+          type: file
+          description: One row per sample (the MultiQC general statistics)
+          pattern: "recurrence_summary.tsv"
+          ontologies: []
+  json:
+    - - meta:
+          type: map
+          description: Groovy Map of the run
+      - duplex_recurrence.json:
+          type: file
+          description: Everything the duplex-multiqc plugin plots
+          pattern: "duplex_recurrence.json"
+          ontologies: []
+  site_alleles:
+    - - meta:
+          type: map
+          description: Groovy Map of the run
+      - site_alleles.tsv.gz:
+          type: file
+          description: One row per site-allele with support in any sample, with its recurrence p-values and status
+          pattern: "site_alleles.tsv.gz"
+          ontologies: []
+  chance:
+    - - meta:
+          type: map
+          description: Groovy Map of the run
+      - recurrence_chance.tsv:
+          type: file
+          description: Observed and chance-expected site-alleles in exactly m and in m or more samples
+          pattern: "recurrence_chance.tsv"
+          ontologies: []
+  excludelist:
+    - - meta:
+          type: map
+          description: Groovy Map of the run
+      - excludelist.bed:
+          type: file
+          description: Positions whose duplex errors recur beyond chance, for --error_excludelist_bed on later runs
+          pattern: "excludelist.bed"
+          ontologies: []
+  possible_real_variants:
+    - - meta:
+          type: map
+          description: Groovy Map of the run
+      - possible_real_variants.tsv:
+          type: file
+          description: Recurrent site-alleles kept out of the excludelist (high alt fraction or germline flag)
+          pattern: "possible_real_variants.tsv"
+          ontologies: []
+  rates_after_exclusion:
+    - - meta:
+          type: map
+          description: Groovy Map of the run
+      - rates_after_exclusion.tsv:
+          type: file
+          description: Each sample's bases, mismatches and rate before and after removing the excludelisted positions
+          pattern: "rates_after_exclusion.tsv"
+          ontologies: []
+  versions_python:
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - python:
+          type: string
+          description: The tool name
+      - 'python3 --version | sed "s/Python //"':
+          type: eval
+          description: The expression to obtain the version of the tool
+  versions_pandas:
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - pandas:
+          type: string
+          description: The tool name
+      - 'python3 -c "import pandas; print(pandas.__version__)" 2>&1 | tail -1':
+          type: eval
+          description: The expression to obtain the version of the tool
+  versions_scipy:
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - scipy:
+          type: string
+          description: The tool name
+      - 'python3 -c "import scipy; print(scipy.__version__)" 2>&1 | tail -1':
+          type: eval
+          description: The expression to obtain the version of the tool
+
+topics:
+  versions:
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - python:
+          type: string
+          description: The tool name
+      - 'python3 --version | sed "s/Python //"':
+          type: eval
+          description: The expression to obtain the version of the tool
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - pandas:
+          type: string
+          description: The tool name
+      - 'python3 -c "import pandas; print(pandas.__version__)" 2>&1 | tail -1':
+          type: eval
+          description: The expression to obtain the version of the tool
+    - - ${task.process}:
+          type: string
+          description: The process the versions were collected from
+      - scipy:
+          type: string
+          description: The tool name
+      - 'python3 -c "import scipy; print(scipy.__version__)" 2>&1 | tail -1':
+          type: eval
+          description: The expression to obtain the version of the tool
+authors:
+  - "@mcmero"
+maintainers:
+  - "@mcmero"

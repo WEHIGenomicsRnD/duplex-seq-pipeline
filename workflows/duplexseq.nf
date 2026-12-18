@@ -11,7 +11,7 @@ include { FASTQ_ALIGN_UMI } from '../subworkflows/local/fastq_align_umi/main'
 include { CONSENSUS } from '../subworkflows/local/consensus/main'
 include { QC } from '../subworkflows/local/qc/main'
 include { VARIANT_CALLING } from '../subworkflows/local/variant_calling/main'
-include { softwareVersionsToYAML } from '../subworkflows/local/utils_pipeline/main'
+include { softwareVersionsToYAML ; bedSize } from '../subworkflows/local/utils_pipeline/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -107,6 +107,17 @@ workflow DUPLEXSEQ {
         log.warn("${error_options.collect { "--${it}" }.join(' and ')} only apply with --negative_space_bed: no duplex error rate is computed")
     }
     ch_negative_space_bed = params.negative_space_bed ? file(params.negative_space_bed, checkIfExists: true) : []
+    // the recurrence of the errors across samples needs the scanner's per-position depth, which it only writes
+    // for a negative space up to error_depth_positions_max bp (an internal limit)
+    if (params.negative_space_bed) {
+        def negative_bp = bedSize(ch_negative_space_bed)
+        if (negative_bp > params.error_depth_positions_max) {
+            log.warn("The negative space (${negative_bp} bp) is too large for the recurrence of duplex errors across samples: the site-allele table, chance recurrence, excludelist and rates after exclusion are skipped, and only the per-sample recurrence is reported")
+        }
+        if (params.recurrence_max_vaf >= params.error_germline_vaf) {
+            log.warn("--recurrence_max_vaf (${params.recurrence_max_vaf}) should be below --error_germline_vaf (${params.error_germline_vaf}): positions above --error_germline_vaf are already left out as germline")
+        }
+    }
     ch_error_strata_bed = params.error_strata_bed ? file(params.error_strata_bed, checkIfExists: true) : []
     ch_error_excludelist_bed = params.error_excludelist_bed ? file(params.error_excludelist_bed, checkIfExists: true) : []
     // the packaged MultiQC config is always used; --multiqc_config is added on top of it

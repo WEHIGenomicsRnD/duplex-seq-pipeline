@@ -1,0 +1,115 @@
+nextflow_pipeline {
+
+    name "Test the recurrence of duplex errors across samples"
+    script "main.nf"
+
+    // two samples of 3,000 read pairs (tests/data/lanes), over the negative space of the test target window
+    def recurrenceDir = { outputDir -> "$outputDir/QC/duplex_recurrence" }
+
+    test("Two samples: recurrence across samples and the excludelist") {
+
+        tag "duplex_recurrence"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                // NanoMB1Rep1 is an excludelist source, NanoMB1Rep2 is not
+                input = "${projectDir}/tests/data/samplesheet_recurrence.csv"
+                negative_space_bed = "${baseDir}/tests/data/negative_space.bed"
+            }
+        }
+
+        then {
+            assert workflow.success
+
+            // the scanner writes the depth histogram and, for this small negative space, the per-position depth
+            ["NanoMB1Rep1", "NanoMB1Rep2"].each { sample ->
+                ["depth_hist.tsv.gz", "depth.tsv.gz"].each { suffix ->
+                    assert new File("$outputDir/QC/duplex_errors/${sample}.duplex_errors.${suffix}").exists()
+                }
+            }
+
+            def dir = recurrenceDir(outputDir)
+            [
+                "recurrence_by_sample.tsv",
+                "recurrence_summary.tsv",
+                "site_alleles.tsv.gz",
+                "recurrence_chance.tsv",
+                "excludelist.bed",
+                "possible_real_variants.tsv",
+                "rates_after_exclusion.tsv",
+                "duplex_recurrence.json",
+            ].each { name -> assert new File("$dir/$name").exists() : name }
+
+            def by_k = new File("$dir/recurrence_by_sample.tsv").readLines()
+            assert by_k[0].startsWith("#duplex_recurrence pipeline_version=")
+            assert by_k[0].contains("duplex_errors_version=0.2.0 min_samples=2 alpha=0.01 max_vaf=0.05")
+            def rows = by_k.findAll { !it.startsWith("#") }
+            assert rows.size() == 1 + 2 * 4
+            assert rows[1].split("\t")[0..1] == ["NanoMB1Rep1", "1"]
+
+            def json = new groovy.json.JsonSlurper().parse(new File("$dir/duplex_recurrence.json"))
+            assert json.run_skipped == null
+            assert json.samples.keySet() == ["NanoMB1Rep1", "NanoMB1Rep2"] as Set
+            assert json.samples.NanoMB1Rep1.excludelist_source == true
+            assert json.samples.NanoMB1Rep2.excludelist_source == false
+            assert json.run.n_samples == 2 && json.run.n_sources == 1
+            assert json.run.tested > 0 && json.run.tested % 3 == 0
+            assert json.run.chance*.m == [1, 2]
+            // the samples are scanned over the same bases: the counted positions of the two are within the
+            // 751 bp negative space, three alts each
+            assert json.run.tested <= 3 * 751
+
+            assert new File("$dir/rates_after_exclusion.tsv").readLines().findAll { !it.startsWith("#") }.size() == 3
+            assert new File("$dir/excludelist.bed").readLines()[0].startsWith("#duplex_recurrence")
+
+            // one source sample is marked, so no warning about every sample being a source
+            def log_text = new File("$launchDir/meta/nextflow.log").text
+            assert !log_text.contains("Every sample is an excludelist source")
+
+            def multiqc_data = new File("$outputDir/QC/multiqc/multiqc_data")
+            assert multiqc_data.list().any { it.startsWith("duplex_recurrence") }
+            // the test samples have no mismatches in the negative space, so the ratios and shares are undefined and
+            // MultiQC drops those columns; the rate after exclusion (0) is there
+            assert new File("$multiqc_data/multiqc_general_stats.txt").readLines()[0].contains("duplex_error_recurrence-error_rate_after_exclusion")
+        }
+    }
+
+    test("Two samples over a negative space above the depth limit: per-sample recurrence only") {
+
+        tag "duplex_recurrence"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                // no excludelist_source column: every sample is a source
+                input = "${projectDir}/tests/data/samplesheet_two_samples.csv"
+                negative_space_bed = "${baseDir}/tests/data/negative_space.bed"
+                // the test negative space has 751 bp
+                error_depth_positions_max = 100
+            }
+        }
+
+        then {
+            assert workflow.success
+
+            ["NanoMB1Rep1", "NanoMB1Rep2"].each { sample ->
+                assert new File("$outputDir/QC/duplex_errors/${sample}.duplex_errors.depth_hist.tsv.gz").exists()
+                assert !new File("$outputDir/QC/duplex_errors/${sample}.duplex_errors.depth.tsv.gz").exists()
+            }
+            assert new File(recurrenceDir(outputDir)).list().sort() == [
+                "duplex_recurrence.json",
+                "recurrence_by_sample.tsv",
+                "recurrence_summary.tsv",
+            ]
+            def json = new groovy.json.JsonSlurper().parse(new File("${recurrenceDir(outputDir)}/duplex_recurrence.json"))
+            assert json.run == null
+            assert json.run_skipped.contains("per-position depth files are missing")
+
+            def log_text = new File("$launchDir/meta/nextflow.log").text
+            assert log_text.contains("is too large for the recurrence of duplex errors across samples")
+            assert log_text.contains("Every sample is an excludelist source")
+            assert new File("$outputDir/QC/multiqc/multiqc_data").list().any { it.startsWith("duplex_recurrence") }
+        }
+    }
+}

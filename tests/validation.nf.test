@@ -56,4 +56,41 @@ nextflow_pipeline {
             assert output.contains("--single_tag and --molecular_index_tags cannot be changed")
         }
     }
+
+    test("An excludelist_source that is not true or false is an error") {
+
+        tag "validation"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input = "${projectDir}/tests/data/samplesheet_bad_excludelist_source.csv"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def output = (workflow.stdout + workflow.stderr).join("\n")
+            assert output.contains("excludelist_source must be true or false")
+        }
+    }
+
+    test("Lanes of a sample with different excludelist_source values are an error") {
+
+        tag "validation"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input = "${projectDir}/tests/data/samplesheet_lanes_excludelist_mismatch.csv"
+                merge_lanes = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def output = (workflow.stdout + workflow.stderr).join("\n")
+            assert output.contains("Sample 'NanoMB1Rep1': the rows of its lanes have different excludelist_source values")
+        }
+    }
 }

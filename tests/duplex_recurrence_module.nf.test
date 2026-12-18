@@ -1,0 +1,63 @@
+nextflow_process {
+
+    name "Test the DUPLEX_RECURRENCE module"
+    script "../modules/local/duplexrecurrence/main.nf"
+    process "DUPLEX_RECURRENCE"
+
+    // stub runs: the module's inputs and outputs (bin/duplex_recurrence.py has its own tests in tests/bin, and
+    // tests/duplex_recurrence.nf.test runs it in the pipeline)
+    test("Two samples - stub") {
+
+        tag "duplex_recurrence"
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [id: 'duplex_recurrence'],
+                    [
+                        [id: 'A', excludelist_source: true, prefix: 'A.duplex_errors'],
+                        [id: 'B', excludelist_source: false, prefix: 'B.duplex_errors'],
+                    ],
+                    [file("${projectDir}/tests/data/negative_space.bed", checkIfExists: true)],
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            ["by_sample", "summary", "json", "site_alleles", "chance", "excludelist", "possible_real_variants", "rates_after_exclusion"].each { out ->
+                assert process.out[out].size() == 1 : out
+            }
+            assert process.out.json[0][0] == [id: 'duplex_recurrence']
+        }
+    }
+
+    test("One sample - stub") {
+
+        tag "duplex_recurrence"
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [id: 'duplex_recurrence'],
+                    [[id: 'A', excludelist_source: true, prefix: 'A.duplex_errors']],
+                    [file("${projectDir}/tests/data/negative_space.bed", checkIfExists: true)],
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            ["by_sample", "summary", "json"].each { out -> assert process.out[out].size() == 1 : out }
+            ["site_alleles", "chance", "excludelist", "possible_real_variants", "rates_after_exclusion"].each { out ->
+                assert process.out[out].size() == 0 : out
+            }
+        }
+    }
+}

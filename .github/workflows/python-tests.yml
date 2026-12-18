@@ -1,0 +1,25 @@
+name: Python tests
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # the versions of the duplex-errors image, in which the scripts run
+          python-version: "3.12"
+      - name: Install the dependencies
+        run: pip install numpy==2.3.5 scipy==1.16.3 pandas==2.3.3 pytest
+      # bin/duplex_recurrence.py on simulated duplex-errors outputs, including the 100-seed simulation tests
+      - name: Run pytest
+        run: pytest tests/bin -v

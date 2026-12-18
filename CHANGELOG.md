@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The recurrence of duplex errors within and across samples, with an excludelist (also with `--negative_space_bed`;
+  `--recurrence_min_samples`, `--recurrence_alpha`, `--recurrence_max_vaf` and the samplesheet column
+  `excludelist_source`): local module `DUPLEX_RECURRENCE`, one task per run after every sample's `DUPLEX_ERRORS`, runs
+  `bin/duplex_recurrence.py` on the scanner's outputs. Per sample it compares the site-alleles with k or more supporting
+  molecules against the expectation under independent errors (by reference base and by trinucleotide context); with two or
+  more samples it tests each site-allele's recurrence across samples against chance (Poisson-binomial) and writes
+  `excludelist.bed`, for `--error_excludelist_bed` on later runs, the possible real variants and the rates without the
+  excluded positions. The outputs are in `QC/duplex_recurrence/`, and the duplex-multiqc plugin adds a MultiQC section.
+  pytest tests of the script on simulated scanner outputs are in `tests/bin` (CI: `.github/workflows/python-tests.yml`).
 - The per-base duplex error rate over a negative-space BED file (`--negative_space_bed`, with `--error_strata_bed`,
   `--error_excludelist_bed` and `--error_germline_vaf`): local module `DUPLEX_ERRORS` in the QC subworkflow, on the clipped
   consensus BAM. The counting is done by [duplex-errors](https://github.com/WEHIGenomicsRnD/duplex-errors), a new Rust tool with its own
@@ -16,7 +25,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- duplex-multiqc 0.1.3 (container `ghcr.io/wehigenomicsrnd/duplex-multiqc:0.1.3`), which adds the duplex error rate section.
+- duplex-multiqc 0.1.4 (container `ghcr.io/wehigenomicsrnd/duplex-multiqc:0.1.4`), which adds the duplex error rate and
+  error recurrence sections.
+- duplex-errors 0.2.0 (container `ghcr.io/wehigenomicsrnd/duplex-errors:0.2.0`), which also writes the depth histogram and
+  the per-position depth that the recurrence step reads, and has pandas for `bin/duplex_recurrence.py`.
 - The test profile uses a copy of the test reference with planted variants (four SNVs, a 2 bp deletion and a 1 bp
   insertion in the target window; `tests/scripts/make_planted_variant_reference.py`), so variant calling has real calls,
   and the nf-tests check the filtered VCFs of both callers (#11).

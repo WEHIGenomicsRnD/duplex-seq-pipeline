@@ -117,6 +117,9 @@ def sortLanes(sample, sample_rows) {
     if (sample_rows.collect { row -> row[3] ?: '' }.unique().size() > 1) {
         error("Sample '${sample}': the rows of its lanes have different UMI files")
     }
+    if (sample_rows.collect { row -> excludelistSource(row[0]) }.unique().size() > 1) {
+        error("Sample '${sample}': the rows of its lanes have different excludelist_source values")
+    }
 
     // numeric order, so that L2 comes before L10
     return [sample_rows, lanes].transpose().sort { pair -> pair[1] }.collect { pair -> pair[0] }
@@ -126,7 +129,8 @@ def sortLanes(sample, sample_rows) {
 // Turn the rows of the samplesheet ([ meta, fastq_1, fastq_2, umi_file ]) into one entry per sample.
 // With merge_lanes the rows of a sample are its lanes: they are put in lane order and their files are
 // listed one after the other (R1, R2, R1, R2, ...), as CAT_FASTQ expects them, and meta.n_lanes is the
-// number of lanes. Without merge_lanes a sample on several rows is an error.
+// number of lanes. Without merge_lanes a sample on several rows is an error. meta.excludelist_source is
+// true or false (true when the samplesheet has no such column or the cell is empty).
 //
 def groupLanes(rows, merge_lanes, samplesheet_dir) {
     def samples = rows.groupBy { row -> row[0].id }
@@ -140,11 +144,33 @@ def groupLanes(rows, merge_lanes, samplesheet_dir) {
         def umis = umi_file ? resolveSamplesheetPath(umi_file, samplesheet_dir) : (params.umis ? file(params.umis, checkIfExists: true) : [])
         def reads = lane_rows.collectMany { row -> [resolveSamplesheetPath(row[1], samplesheet_dir), resolveSamplesheetPath(row[2], samplesheet_dir)] }
         [
-            first_row[0] + [single_end: false, read_structure: first_row[0].read_structure ?: params.read_structure, n_lanes: lane_rows.size()],
+            first_row[0] + [single_end: false, read_structure: first_row[0].read_structure ?: params.read_structure, excludelist_source: excludelistSource(first_row[0]), n_lanes: lane_rows.size()],
             reads,
             umis,
         ]
     }
+}
+
+//
+// Whether a samplesheet row's sample helps define the duplex error excludelist: its excludelist_source value,
+// or true when the column is missing or the cell empty
+//
+def excludelistSource(meta) {
+    return meta.excludelist_source instanceof Boolean ? meta.excludelist_source : true
+}
+
+//
+// The size in bp of a BED file (the sum of its interval lengths; header, track and browser lines are skipped)
+//
+def bedSize(bed) {
+    def bp: Long = 0
+    bed.eachLine { line ->
+        if (line.trim() && !line.startsWith('#') && !line.startsWith('track') && !line.startsWith('browser')) {
+            def fields = line.split('\t')
+            bp += (fields[2] as long) - (fields[1] as long)
+        }
+    }
+    return bp
 }
 
 //
